@@ -31,7 +31,8 @@ nivel, la ventana es difusa. No mejora el acuerdo en validación, por eso no es 
 Entrada:  {EQUIPO}_error_reconstruccion_W60.csv (paso 04), {EQUIPO}_ventanas_W60.csv y
           {EQUIPO}_features_W60.csv (paso 02); criticidad.py y reglas_engine.py
 Salida:   04i_tabla_sintomas.csv, 04i_ventanas.csv, 04i_ventanas_variables.csv, 04i_resumen.csv,
-          04i_sintomas.csv, 04i_combinaciones.csv, 04i_pares_sintomas.csv, 04i_ejemplos.png,
+          04i_sintomas.csv, 04i_combinaciones.csv, 04i_pares_sintomas.csv, 04i_variables_firma.csv,
+          04i_ejemplos.png,
           04i_diagnostico.png
 Lo normal y los umbrales se fijan en validación; prueba solo se informa.
 """
@@ -545,10 +546,37 @@ pares = (pd.DataFrame(pares).sort_values(['metodo', 'conjunto', 'ventanas'], asc
          if pares else pd.DataFrame(columns=['metodo', 'conjunto', 'sintoma_a', 'sintoma_b', 'nombre_a', 'nombre_b', 'par', 'componentes',
                                'ventanas', 'pct_marcadas', 'pct_de_las_con_a', 'pct_de_las_con_b', 'pct_con_alarma']))
 
+# cada variable en las firmas: en cuántas ventanas marcadas aparece, en qué sentido, y si la tabla lo vigila
+NOMBRE_VAR = {'CM': 'corriente del motor', 'PI': 'nivel de la cámara', 'PDF': 'presión diferencial del filtro',
+              'PEL': 'presión de entrada del aceite', 'T7': 'temperatura del buje excéntrico',
+              'T8': 'temperatura del socket liner', 'T9': 'temperatura del contraeje',
+              'T1': 'temperatura del aceite de retorno', 'T2': 'temperatura del aceite de entrada',
+              'T5': 'temperatura del estanque de aceite', 'V1': 'vibración 1', 'V2': 'vibración 2',
+              'V3': 'vibración 3', 'V4': 'vibración 4'}
+VIGILA = {p for s in SINTOMAS for p in s['pares']}
+var_firma = []
+_ii = np.flatnonzero(marcada)
+for cj in ['val', 'test']:
+    _sel = _ii[np.asarray(conj)[_ii] == cj]
+    if not len(_sel):
+        continue
+    for _j, _v in enumerate(VARIABLES):
+        _en = FIRMA[_sel, _j]
+        for _se, _txt in [('sube', 'sube'), ('baja', 'baja'), ('', 'sin cambio de nivel')]:
+            _vig = '—' if not _se else ('sí' if (_v, _se) in VIGILA else 'no')
+            _nv = int((_en & (SENTIDO[_sel, _j] == _se)).sum())
+            var_firma.append({'conjunto': cj, 'variable': _v, 'nombre_variable': NOMBRE_VAR.get(_v, _v),
+                              'sentido': _txt, 'la_tabla_lo_vigila': _vig,
+                              'serie': _txt if not _se else f'{_txt} · la tabla {"lo" if _vig == "sí" else "no lo"} vigila',
+                              'ventanas': _nv, 'ventanas_marcadas': len(_sel), 'pct_marcadas': 100 * _nv / len(_sel),
+                              'pct_en_firma_total': 100 * float(_en.mean())})
+var_firma = pd.DataFrame(var_firma)
+
 guardar(res.round(2), '04i_resumen.csv')
 guardar(sint.round(2), '04i_sintomas.csv')
 guardar(comb.round(2), '04i_combinaciones.csv')
 guardar(pares.round(2), '04i_pares_sintomas.csv')
+guardar(var_firma.round(2), '04i_variables_firma.csv')
 
 pd.set_option('display.width', 220)
 for f in res.itertuples():
@@ -655,4 +683,4 @@ fig.tight_layout()
 fig.savefig(f'{RUTA_EQ}/04i_diagnostico.png', dpi=150)
 plt.close(fig)
 print('\nGuardados: 04i_tabla_sintomas, 04i_ventanas, 04i_ventanas_variables, 04i_resumen, 04i_sintomas, '
-      '04i_combinaciones, 04i_pares_sintomas (csv), 04i_ejemplos y 04i_diagnostico (png).')
+      '04i_combinaciones, 04i_pares_sintomas, 04i_variables_firma (csv), 04i_ejemplos y 04i_diagnostico (png).')
