@@ -28,10 +28,14 @@ y cuántas veces la firma cabe en varios síntomas a la vez o un síntoma aparec
 Prueba de sensibilidad del 30 de noviembre (SENTIDO_ESTRICTO=1, apagada por defecto): una variable de la
 firma que no cambió de nivel (~) queda neutra al buscar el síntoma, en los dos métodos; si ninguna cambió de
 nivel, la ventana es difusa. No mejora el acuerdo en validación, por eso no es el cálculo principal.
+Lo agregado el 2 de diciembre: un mismo síntoma llega con combinaciones de alarmas distintas; para cada síntoma y
+combinación, la confianza (qué % de las ventanas con el síntoma tuvo esas alarmas), la precisión (qué % de las
+ventanas con esas alarmas tiene el síntoma), el lift y cuántas reglas del propio síntoma sonaron (04i_sintoma_alarmas).
 Entrada:  {EQUIPO}_error_reconstruccion_W60.csv (paso 04), {EQUIPO}_ventanas_W60.csv y
           {EQUIPO}_features_W60.csv (paso 02); criticidad.py y reglas_engine.py
 Salida:   04i_tabla_sintomas.csv, 04i_ventanas.csv, 04i_ventanas_variables.csv, 04i_resumen.csv,
           04i_sintomas.csv, 04i_combinaciones.csv, 04i_pares_sintomas.csv, 04i_variables_firma.csv,
+          04i_sintoma_alarmas.csv,
           04i_ejemplos.png,
           04i_diagnostico.png
 Lo normal y los umbrales se fijan en validación; prueba solo se informa.
@@ -572,11 +576,75 @@ for cj in ['val', 'test']:
                               'pct_en_firma_total': 100 * float(_en.mean())})
 var_firma = pd.DataFrame(var_firma)
 
+# cada síntoma contra las combinaciones de alarmas que sonaron con él (síntoma principal del filtrado sucesivo):
+# un mismo síntoma llega con alarmas distintas; ¿cuál de esas combinaciones lo respalda?
+#   confianza = de las ventanas con el síntoma, qué % tuvo esa combinación (qué tan común es ese camino)
+#   precisión = de las ventanas con esa combinación, qué % tiene el síntoma (cuánto apunta la combinación a él)
+#   lift      = precisión / % de ventanas marcadas con el síntoma (> 1: la combinación lo hace más probable)
+# Lectura: la confirma si sonó al menos una regla del propio síntoma, lift > 1 y precisión sobre PRECISION_MINIMA
+# (la combinación apunta a este síntoma más que a todos los demás juntos). Son convenciones fijadas de antemano,
+# no ajustadas en prueba: en validación las precisiones no muestran un corte natural.
+PRECISION_MINIMA = 50
+VENTANAS_MINIMAS = 10                      # con menos ventanas con esa combinación, el porcentaje no es estable
+
+
+def reglas_de(s):
+    """Las reglas del síntoma como unidades: una simple, o una combinada que necesita todas sus alarmas."""
+    return [(s['reglas'][0], set(s['miembros']))] if s['miembros'] else [(r, {r}) for r in s['reglas']]
+
+
+sint_al = []
+for cj in ['val', 'test']:
+    _t = d[d.conjunto == cj].assign(_combo=lambda x: x.reglas_activas.fillna(''))
+    if _t.empty:
+        continue
+    _n_combo = _t._combo.value_counts()
+    for (_s, _c), _g in _t[_t._principal_f != ''].groupby(['_principal_f', '_combo']):
+        _ns = int((_t._principal_f == _s).sum())
+        _base, _prec = _ns / len(_t), len(_g) / _n_combo[_c]
+        _act = {x for x in _c.split(', ') if x}
+        _uni = reglas_de(POR_ID_S[_s])
+        _sonaron = [_r for _r, _miem in _uni if _miem <= _act]
+        _otros = _t[(_t._combo == _c) & ~_t._principal_f.isin(['', _s])]._principal_f.value_counts()
+        if not _c:
+            _lect = 'sin alarma (solo el modelo)'
+        elif _n_combo[_c] < VENTANAS_MINIMAS:
+            _lect = 'pocas ventanas'
+        elif not _sonaron:
+            _lect = 'no la confirma'
+        elif _prec > _base and 100 * _prec > PRECISION_MINIMA:
+            _lect = 'la confirma'
+        else:
+            _lect = 'ambigua'
+        _ej = _g.loc[_g.veces_umbral.idxmax()]
+        sint_al.append({'conjunto': cj, 'sintoma': _s, 'etiqueta': ETIQ[_s], 'nombre': nombre_corto(_s),
+                        'alarmas': _c or '(ninguna)', 'n_alarmas': len(_act), 'ventanas': len(_g),
+                        'ventanas_con_el_sintoma': _ns, 'ventanas_con_las_alarmas': int(_n_combo[_c]),
+                        'sintoma_pct_marcadas': 100 * _base, 'confianza_pct': 100 * len(_g) / _ns,
+                        'precision_pct': 100 * _prec, 'lift': _prec / _base, 'lift_maximo': 1 / _base,
+                        'reglas_del_sintoma': ', '.join(_r for _r, _ in _uni),
+                        'reglas_del_sintoma_que_sonaron': ', '.join(_sonaron),
+                        'reglas_que_sonaron': f'{len(_sonaron)} de {len(_uni)}',
+                        'n_reglas_que_sonaron': len(_sonaron), 'n_reglas_del_sintoma': len(_uni),
+                        'veces_umbral_mediana': _g.veces_umbral.median(), 'firmas_distintas': _g.firma.nunique(),
+                        'compite_con': nombre_corto(_otros.index[0]) if len(_otros) else '',
+                        'compite_con_pct': 100 * _otros.iat[0] / _n_combo[_c] if len(_otros) else 0.0,
+                        'lectura': _lect, 'ejemplo_clave': f'{EQUIPO}-{int(_ej.tramo_id)}-{int(_ej.ventana_id)}',
+                        'ejemplo_firma': _ej.firma, 'ejemplo_veces_umbral': _ej.veces_umbral})
+_cols_sa = ['conjunto', 'sintoma', 'etiqueta', 'nombre', 'alarmas', 'n_alarmas', 'ventanas', 'ventanas_con_el_sintoma',
+            'ventanas_con_las_alarmas', 'sintoma_pct_marcadas', 'confianza_pct', 'precision_pct', 'lift', 'lift_maximo',
+            'reglas_del_sintoma', 'reglas_del_sintoma_que_sonaron', 'reglas_que_sonaron', 'n_reglas_que_sonaron',
+            'n_reglas_del_sintoma', 'veces_umbral_mediana', 'firmas_distintas', 'compite_con', 'compite_con_pct',
+            'lectura', 'ejemplo_clave', 'ejemplo_firma', 'ejemplo_veces_umbral']
+sint_al = (pd.DataFrame(sint_al, columns=_cols_sa)
+           .sort_values(['conjunto', 'sintoma', 'ventanas'], ascending=[False, True, False]))
+
 guardar(res.round(2), '04i_resumen.csv')
 guardar(sint.round(2), '04i_sintomas.csv')
 guardar(comb.round(2), '04i_combinaciones.csv')
 guardar(pares.round(2), '04i_pares_sintomas.csv')
 guardar(var_firma.round(2), '04i_variables_firma.csv')
+guardar(sint_al.round(2), '04i_sintoma_alarmas.csv')
 
 pd.set_option('display.width', 220)
 for f in res.itertuples():
@@ -606,6 +674,14 @@ for cj in ['val', 'test']:
         print(f'\nFirmas fuera de un síntoma único ({cj}), las más frecuentes:')
         print(c.head(8)[['firma', 'categoria', 'ventanas', 'pct_marcadas', 'variables_fuera_de_la_tabla', 'meses']]
               .round(1).to_string(index=False))
+for cj in ['val', 'test']:
+    c = sint_al[(sint_al.conjunto == cj) & (sint_al.ventanas >= 5)]
+    if len(c):
+        print(f'\nCombinaciones de alarmas con que llega cada síntoma ({cj}; precisión: de las ventanas con esas '
+              f'alarmas, % con el síntoma):')
+        print(c.sort_values('ventanas', ascending=False).head(12)[
+            ['nombre', 'alarmas', 'ventanas', 'confianza_pct', 'precision_pct', 'lift', 'reglas_que_sonaron',
+             'veces_umbral_mediana', 'lectura']].round(1).to_string(index=False))
 
 
 # =============================================================================
@@ -683,4 +759,5 @@ fig.tight_layout()
 fig.savefig(f'{RUTA_EQ}/04i_diagnostico.png', dpi=150)
 plt.close(fig)
 print('\nGuardados: 04i_tabla_sintomas, 04i_ventanas, 04i_ventanas_variables, 04i_resumen, 04i_sintomas, '
-      '04i_combinaciones, 04i_pares_sintomas, 04i_variables_firma (csv), 04i_ejemplos y 04i_diagnostico (png).')
+      '04i_combinaciones, 04i_pares_sintomas, 04i_variables_firma, 04i_sintoma_alarmas (csv), 04i_ejemplos y '
+      '04i_diagnostico (png).')
