@@ -23,15 +23,25 @@ import seaborn as sns
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, FixedLocator, NullLocator
 
-# Paleta del informe: grises y rojo ladrillo, la misma de las Figuras 3.x y 5.x
+# Paleta del informe: morado y naranjo apagado. Para cambiar un color, cámbialo solo aquí.
 from matplotlib.colors import LinearSegmentedColormap
-ROJO = '#c0504d'            # el autoencoder: el protagonista, en el color de acento de la tesis
-GRIS_OSCURO = '#3a3a3a'     # PCA y variables de contexto
-GRIS_MEDIO = '#7a7a7a'
-GRIS_CLARO = '#bfbfbf'      # z de las medias
-NIVELES = ['#ececec', '#f0b9b4', '#d9736c', '#a33a35']          # sin alarma, leve, media, grave
-MAPA_SEC = LinearSegmentedColormap.from_list('sec', ['#fbf2f1', '#f0b9b4', '#d9736c', '#a33a35', '#6e1f1b'])
-MAPA_DIV = LinearSegmentedColormap.from_list('div', ['#3a3a3a', '#9a9a9a', '#f7f7f7', '#e8908a', '#8c2f2b'])
+COLOR_AE = '#5e3c99'        # autoencoder (morado)
+COLOR_PCA = '#4a4a4a'       # PCA (gris oscuro)
+COLOR_Z = '#df9a5c'         # z de las medias (naranjo apagado)
+COLOR_PDF = '#d07b38'       # caída de presión en el filtro
+COLOR_PEL = '#4a4a4a'       # presión de entrada del aceite
+COLOR_V1 = '#4a4a4a'        # vibración V1
+COLOR_REF = 'black'         # umbrales y líneas de referencia
+NIVELES = ['#e6e6e6', '#b7a4d9', '#8366bd', '#4b2e83']          # sin alarma, leve, media, grave
+MAPA_SEC = LinearSegmentedColormap.from_list('sec', ['#f6f3fa', '#d8cdea', '#a993d0', '#7356ad', '#3f2470'])
+MAPA_DIV = LinearSegmentedColormap.from_list('div', ['#b35806', '#f1a340', '#f7f7f7', '#998ec3', '#542788'])
+
+
+def textos_legibles(ax):
+    """En los mapas de calor, texto blanco en celdas oscuras y oscuro en celdas claras."""
+    for t, c in zip(ax.texts, ax.collections[0].get_facecolors()):
+        t.set_color('white' if 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.5 else '#1a1a1a')
+
 
 SALIDA = f'{R}/figuras_informe'
 os.makedirs(SALIDA, exist_ok=True)
@@ -64,7 +74,7 @@ def guardar(fig, nombre):
 
 
 # ============================== Celda 2: Figura 6.1, AUC de detección con IC 95 %
-MET = [('Autoencoder', ROJO, 'white'), ('PCA, SPE', GRIS_OSCURO, 'white'), ('z de las medias', GRIS_CLARO, 'black')]
+MET = [('Autoencoder', COLOR_AE, 'white'), ('PCA, SPE', COLOR_PCA, 'white'), ('z de las medias', COLOR_Z, 'black')]
 auc = {eq: leer(eq, '08_auc.csv') for eq in EQ}
 fig, axs = plt.subplots(1, 2, figsize=(6.6, 2.75), sharey=True)
 ancho = 0.26
@@ -98,8 +108,7 @@ fig, ax = plt.subplots(figsize=(6.6, 2.45))
 sns.heatmap(M, annot=M.round(0).astype(int).to_numpy(), fmt='d', cmap=MAPA_SEC, vmin=0, vmax=55,
             linewidths=0.5, linecolor='white', ax=ax, annot_kws={'fontsize': 7.5},
             cbar_kws={'label': 'Δ % del aumento del error', 'shrink': 0.9})
-for t, v in zip(ax.texts, M.to_numpy().ravel()):          # texto oscuro en celdas claras, blanco en oscuras
-    t.set_color('white' if v >= 35 else '#1a1a1a')
+textos_legibles(ax)
 ax.set_title('Aporte de cada variable al aumento del error en las ventanas con alarma (%)', pad=8)
 ax.tick_params(axis='both', length=0)
 ax.set_xticklabels(ORDEN, rotation=0); ax.set_yticklabels(nombres, rotation=0)
@@ -132,8 +141,8 @@ for ax in axs:
     ax.axvspan(ini_test, fin, color='0.89', zorder=0)
     ax.axvspan(*hueco, facecolor='white', edgecolor='0.6', hatch='///', linewidth=0, zorder=0)
 a, b, c = axs
-linea(a, 'PDF', GRIS_OSCURO, 'PDF: caída de presión en el filtro')
-linea(a, 'PEL', GRIS_MEDIO, 'PEL: presión de entrada del aceite', 's')
+linea(a, 'PDF', COLOR_PDF, 'PDF: caída de presión en el filtro')
+linea(a, 'PEL', COLOR_PEL, 'PEL: presión de entrada del aceite', 's')
 a.set_ylim(0, 340); a.set_ylabel('kPa')
 a.set_title('(a) Presiones del circuito de aceite', loc='left', fontsize=9)
 a.legend(loc='upper left', ncol=2, framealpha=0.95)
@@ -142,13 +151,13 @@ for x0, txt in ((s.semana.min() + pd.Timedelta(days=30), 'Entrenamiento'), (ini_
     a.text(x0 + pd.Timedelta(days=4), 6, txt, fontsize=7.2, color='0.3', va='bottom')
 a.text(hueco[0] + (hueco[1] - hueco[0]) / 2, 70, 'Sin datos\n(falla de T8)', fontsize=6.8, ha='center',
        va='bottom', color='0.25', bbox=dict(facecolor='white', edgecolor='0.6', pad=1.5))
-linea(b, 'V1', GRIS_OSCURO, 'V1')
+linea(b, 'V1', COLOR_V1, 'V1')
 b.set_ylim(4, 13.5); b.set_ylabel('mm/s'); b.yaxis.set_major_formatter(COMA)
 b.set_title('(b) Vibración del anillo de ajuste (V1)', loc='left', fontsize=9)
 m = s[s.conjunto != 'train']
-c.bar(m.x, m.pct_sin_alarma_marcadas, width=5.2, color=ROJO, edgecolor='black', linewidth=0.4,
+c.bar(m.x, m.pct_sin_alarma_marcadas, width=5.2, color=COLOR_AE, edgecolor='black', linewidth=0.4,
       label='Ventanas sin alarma marcadas por el autoencoder')
-c.axhline(5, color='black', linestyle='--', linewidth=1.1, label='5 %: lo esperado según validación')
+c.axhline(5, color=COLOR_REF, linestyle='--', linewidth=1.1, label='5 %: lo esperado según validación')
 c.set_ylim(0, 108); c.set_ylabel('%')
 c.set_title('(c) Ventanas sin alarma marcadas por el autoencoder', loc='left', fontsize=9)
 c.legend(loc='upper left', framealpha=0.95)
@@ -167,8 +176,7 @@ for k, eq in enumerate(EQ, 1):
     sns.heatmap(cm, annot=texto, fmt='', cmap=MAPA_DIV, vmin=-1, vmax=1, center=0, linewidths=0.5,
                 linecolor='white', square=True, ax=ax, annot_kws={'fontsize': 6.8},
                 cbar_kws={'shrink': 0.8, 'format': COMA})
-    for t, v in zip(ax.texts, cm.to_numpy().ravel()):     # texto oscuro en celdas claras, blanco en oscuras
-        t.set_color('white' if abs(v) >= 0.6 else '#1a1a1a')
+    textos_legibles(ax)
     ax.set_title(f'Matriz de correlación de Spearman — {eq}', pad=8)
     ax.tick_params(axis='both', length=0)
     ax.set_xticklabels(ORDEN, rotation=0); ax.set_yticklabels(ORDEN, rotation=0)
@@ -189,14 +197,14 @@ for ax, eq in zip(axs, EQ):
         caja.set_facecolor(color)
     for i, r in enumerate(n.itertuples(), 1):
         ax.text(i, r.p95 * 1.3, f'{r.pct_marcadas:.0f} %', ha='center', va='bottom', fontsize=7)
-    ax.axhline(n.umbral_p95.iloc[0], color='black', linestyle='--', linewidth=1.1)
+    ax.axhline(n.umbral_p95.iloc[0], color=COLOR_REF, linestyle='--', linewidth=1.1)
     ax.set_yscale('log'); ax.set_ylim(0.003, 15)
     ax.yaxis.set_major_locator(FixedLocator([0.01, 0.1, 1, 10])); ax.yaxis.set_minor_locator(NullLocator())
     ax.yaxis.set_major_formatter(FuncFormatter(
         lambda v, _: {0.01: '0,01', 0.1: '0,1', 1: '1', 10: '10'}.get(round(v, 2), '')))
     ax.set_title(eq)
 axs[0].set_ylabel('Error de reconstrucción')
-axs[0].legend(handles=[Line2D([], [], color='black', linestyle='--', linewidth=1.1)], labels=['Umbral P95'],
+axs[0].legend(handles=[Line2D([], [], color=COLOR_REF, linestyle='--', linewidth=1.1)], labels=['Umbral P95'],
               loc='upper left', framealpha=0.95)
 fig.tight_layout()
 guardar(fig, 'fig_D1_error_niveles.png'); plt.show()
