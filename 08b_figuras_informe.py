@@ -205,6 +205,24 @@ guardar(fig, 'fig_D1_error_niveles.png'); plt.show()
 UNIDAD = {'CM': 'Corriente (%)', 'PI': 'Nivel (%)', 'PDF': 'Presión (kPa)', 'PEL': 'Presión (kPa)',
           'T1': '°C', 'T2': '°C', 'T5': '°C', 'T7': '°C', 'T8': '°C', 'T9': '°C',
           'V1': 'mm/s', 'V2': 'mm/s', 'V3': 'mm/s', 'V4': 'mm/s'}
+
+
+def bordes(x, n=100):
+    """Intervalos de ancho múltiplo de la resolución del registro: evita los picos de peineta."""
+    lo, hi = float(x.min()), float(x.max())
+    ancho = (hi - lo) / n
+    vc = pd.Series(x).value_counts()
+    vc = vc[vc >= max(5, 1e-5 * len(x))].head(200)                # valores que se repiten
+    d = np.round(np.diff(np.sort(vc.index.to_numpy(dtype='float64'))), 4)
+    d = pd.Series(d[d > 0]).value_counts()
+    if ancho <= 0 or d.sum() < 10 or d.iloc[0] < 0.5 * d.sum():
+        return n                                                   # sin resolución clara: 100 intervalos
+    q = d.index[0]                                                 # resolución del registro
+    ancho = np.ceil(ancho / q - 1e-9) * q
+    g0 = float(vc.index[0])                                        # un valor de la grilla
+    inicio = g0 - q / 2 - np.ceil((g0 - q / 2 - lo) / ancho) * ancho
+    return np.arange(inicio, hi + 1.5 * ancho, ancho)
+
 for k, eq in enumerate(EQ, 4):
     ruta = f'{R}/{eq}/{eq}_limpio.csv'
     cab = pd.read_csv(ruta, nrows=0).columns
@@ -217,10 +235,13 @@ for k, eq in enumerate(EQ, 4):
     fig, axs = plt.subplots(filas_fig, 3, figsize=(6.6, 1.75 * filas_fig))
     for ax, v in zip(axs.flat, vs):
         x = d[v].dropna().to_numpy()
-        ax.hist(x, bins=100, weights=np.full(len(x), 100 / len(x)), color=AZUL)
-        ax.axvline(np.median(x), color='red', linestyle=':', linewidth=1.2)
-        ax.text(0.97, 0.95, f'x̄ = {coma(x.mean(), 3)}\nσ = {coma(x.std(), 2)}', transform=ax.transAxes,
-                ha='right', va='top', fontsize=7.5)
+        ax.hist(x, bins=bordes(x), weights=np.full(len(x), 100 / len(x)), color=AZUL)
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.45)                       # espacio para el texto sobre las barras
+        med = np.median(x)
+        ax.axvline(med, color='red', linestyle=':', linewidth=1.2)
+        izq = med > np.mean(ax.get_xlim())                             # el texto va al lado contrario de la mediana
+        ax.text(0.03 if izq else 0.97, 0.95, f'x\u0304 = {coma(x.mean(), 3)}\nσ = {coma(x.std(), 2)}',
+                transform=ax.transAxes, ha='left' if izq else 'right', va='top', fontsize=7.5)
         ax.set_title(v); ax.set_xlabel(UNIDAD[v]); ax.set_ylabel('Porcentaje')
         ax.xaxis.set_major_formatter(COMA); ax.yaxis.set_major_formatter(COMA)
     for ax in axs.flat[len(vs):]:
