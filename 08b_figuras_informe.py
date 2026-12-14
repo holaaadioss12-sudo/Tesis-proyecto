@@ -23,18 +23,25 @@ import seaborn as sns
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, FixedLocator, NullLocator
 
-# Paleta del informe: morado y naranjo apagado. Para cambiar un color, cámbialo solo aquí.
-from matplotlib.colors import LinearSegmentedColormap
-COLOR_AE = '#5e3c99'        # autoencoder (morado)
-COLOR_PCA = '#4a4a4a'       # PCA (gris oscuro)
-COLOR_Z = '#df9a5c'         # z de las medias (naranjo apagado)
-COLOR_PDF = '#d07b38'       # caída de presión en el filtro
-COLOR_PEL = '#4a4a4a'       # presión de entrada del aceite
-COLOR_V1 = '#4a4a4a'        # vibración V1
-COLOR_REF = 'black'         # umbrales y líneas de referencia
-NIVELES = ['#e6e6e6', '#b7a4d9', '#8366bd', '#4b2e83']          # sin alarma, leve, media, grave
-MAPA_SEC = LinearSegmentedColormap.from_list('sec', ['#f6f3fa', '#d8cdea', '#a993d0', '#7356ad', '#3f2470'])
-MAPA_DIV = LinearSegmentedColormap.from_list('div', ['#b35806', '#f1a340', '#f7f7f7', '#998ec3', '#542788'])
+# Paleta: no hace falta escribir colores. Elige una paleta ya hecha por su nombre;
+# para probar otra, cambia el nombre y vuelve a correr las celdas.
+import matplotlib.colors as mcolors
+PALETA = 'tab10'          # la predeterminada de Colab. Otras: 'deep', 'muted', 'pastel', 'dark', 'colorblind', 'Set2', 'Dark2'
+MAPA_CORR = 'coolwarm'    # la de tu matriz original. Otras: 'RdBu_r', 'vlag', 'PuOr_r', 'BrBG'
+MAPA_CALOR = 'Blues'      # para el aporte de cada variable y los niveles. Otras: 'Greys', 'Purples', 'Oranges', 'Reds', 'rocket_r'
+
+colores = sns.color_palette(PALETA)
+COLOR_AE, COLOR_PCA, COLOR_Z = colores[0], colores[1], colores[2]
+COLOR_PDF, COLOR_PEL, COLOR_V1 = colores[3], colores[4], colores[5]
+COLOR_REF = 'black'
+NIVELES = sns.color_palette(MAPA_CALOR, 4)          # sin alarma, leve, media, grave (de claro a oscuro)
+MAPA_SEC, MAPA_DIV = MAPA_CALOR, MAPA_CORR
+
+
+def texto_sobre(color):
+    """Blanco sobre colores oscuros y negro sobre colores claros."""
+    r, g, b = mcolors.to_rgb(color)
+    return 'white' if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 else 'black'
 
 
 def textos_legibles(ax):
@@ -74,12 +81,12 @@ def guardar(fig, nombre):
 
 
 # ============================== Celda 2: Figura 6.1, AUC de detección con IC 95 %
-MET = [('Autoencoder', COLOR_AE, 'white'), ('PCA, SPE', COLOR_PCA, 'white'), ('z de las medias', COLOR_Z, 'black')]
+MET = [('Autoencoder', COLOR_AE), ('PCA, SPE', COLOR_PCA), ('z de las medias', COLOR_Z)]
 auc = {eq: leer(eq, '08_auc.csv') for eq in EQ}
 fig, axs = plt.subplots(1, 2, figsize=(6.6, 2.75), sharey=True)
 ancho = 0.26
 for ax, (conj, titulo) in zip(axs, [('val', 'Validación'), ('test', 'Prueba')]):
-    for j, (metodo, color, color_texto) in enumerate(MET):
+    for j, (metodo, color) in enumerate(MET):
         x = np.arange(3) + (j - 1) * ancho
         f = [auc[eq][(auc[eq].conjunto == conj) & (auc[eq].metodo == metodo)].iloc[0] for eq in EQ]
         valor = np.array([r.auc for r in f])
@@ -88,7 +95,7 @@ for ax, (conj, titulo) in zip(axs, [('val', 'Validación'), ('test', 'Prueba')])
                label=metodo, yerr=err, capsize=2.5, error_kw={'elinewidth': 0.8, 'capthick': 0.8})
         for xi, v in zip(x, valor):
             ax.text(xi, 0.512, coma(v, 3), ha='center', va='bottom', fontsize=6.6, rotation=90,
-                    color=color_texto, fontweight='bold')
+                    color=texto_sobre(color), fontweight='bold')
     ax.set_xticks(range(3)); ax.set_xticklabels(EQ); ax.set_title(titulo)
     ax.grid(axis='x', visible=False)
 axs[0].set_ylim(0.5, 1.0); axs[0].yaxis.set_major_formatter(COMA); axs[0].set_ylabel('AUC de detección')
